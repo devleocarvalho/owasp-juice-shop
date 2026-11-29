@@ -5,6 +5,8 @@ metadata:
   namespace: staging
   labels:
     app: juice-shop
+    environment: staging
+    hardened: "true"
 spec:
   replicas: 1
   selector:
@@ -14,16 +16,41 @@ spec:
     metadata:
       labels:
         app: juice-shop
+        hardened: "true"
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: juice-shop
           image: bkimminich/juice-shop:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
-          # Desconfiguraciones IaC intencionadas para auditoría Trivy Config
           securityContext:
-            privileged: true
-            allowPrivilegeEscalation: true
-            readOnlyRootFilesystem: false
-            runAsNonRoot: false
-          resources: {}
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp
+      volumes:
+        - name: tmp-dir
+          emptyDir: {}
