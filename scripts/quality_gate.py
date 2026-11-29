@@ -105,8 +105,8 @@ def _map_zap_riskcode(riskcode: str, counts: Dict[str, int]) -> None:
         counts["INFO"] += 1
 
 
-def parse_defectdojo_active(filepath: str) -> Optional[Dict[str, int]]:
-    """Lee el conteo de hallazgos ACTIVOS post-triaje exportado desde OWASP DefectDojo API v2."""
+def parse_defectdojo_active(filepath: str) -> Optional[Dict[str, Any]]:
+    """Lee el conteo de hallazgos ACTIVOS y métricas de SLA exportadas desde OWASP DefectDojo API v2."""
     if not filepath or not os.path.exists(filepath):
         return None
     try:
@@ -114,13 +114,21 @@ def parse_defectdojo_active(filepath: str) -> Optional[Dict[str, int]]:
             data = json.load(f)
         if data.get("source") != "defectdojo_api_v2":
             return None
-        active = data.get("summary", {}).get("by_severity_active", {})
+        summary = data.get("summary", {})
+        active = summary.get("by_severity_active", {})
+        sla = summary.get("sla_metrics", {})
         return {
-            "CRITICAL": int(active.get("Critical", 0)),
-            "HIGH": int(active.get("High", 0)),
-            "MEDIUM": int(active.get("Medium", 0)),
-            "LOW": int(active.get("Low", 0)),
-            "INFO": int(active.get("Info", 0)),
+            "counts": {
+                "CRITICAL": int(active.get("Critical", 0)),
+                "HIGH": int(active.get("High", 0)),
+                "MEDIUM": int(active.get("Medium", 0)),
+                "LOW": int(active.get("Low", 0)),
+                "INFO": int(active.get("Info", 0)),
+            },
+            "sla_breached": int(sla.get("breached", 0)),
+            "sla_warning": int(sla.get("warning", 0)),
+            "sla_on_time": int(sla.get("on_time", 0)),
+            "overdue_findings": sla.get("overdue_findings", []),
         }
     except Exception as exc:
         print(f"[-] Error parseando resumen DefectDojo ({filepath}): {exc}")
@@ -242,9 +250,11 @@ def main() -> None:
     iac = parse_trivy_report(args.trivy_iac)
     dast = parse_zap_report(args.zap)
 
-    dd_active = parse_defectdojo_active(args.defectdojo) if args.mode == "blocking" else None
-    if dd_active is not None:
-        evaluated = dd_active
+    dd_info = parse_defectdojo_active(args.defectdojo) if args.mode == "blocking" else None
+    sla_breached_count = 0
+    if dd_info is not None:
+        evaluated = dd_info["counts"]
+        sla_breached_count = dd_info.get("sla_breached", 0)
         source_label = "OWASP DefectDojo API v2 (hallazgos activos post-triaje y deduplicación)"
     else:
         evaluated = {
@@ -267,6 +277,8 @@ def main() -> None:
         print(f"{'DAST (OWASP ZAP)':<26} | {dast['CRITICAL']:<8} | {dast['HIGH']:<6} | {dast['MEDIUM']:<8} | {dast['LOW']:<6}")
     print("-" * 80)
     print(f"{'TOTAL EVALUADO':<26} | {evaluated['CRITICAL']:<8} | {evaluated['HIGH']:<6} | {evaluated['MEDIUM']:<8} | {evaluated['LOW']:<6}")
+    if dd_info is not None:
+        print(f"[⏱️ SLA Tracking] En plazo: {dd_info.get('sla_on_time', 0)} | En riesgo: {dd_info.get('sla_warning', 0)} | Vencidas: {sla_breached_count}")
     print("=" * 80)
 
     breaches: List[str] = []
